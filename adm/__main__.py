@@ -2,14 +2,14 @@
 
   uv run adm            launch the GUI
   uv run adm --selftest parse/scan everything headless + edit round-trip on a copy
-                        (+ fixtures for gemini/qwen/goose/cline/roo/opencode)
+                        (+ fixtures for gemini/qwen/goose/cline/roo/opencode/kiro/openclaw)
   uv run adm --repair   fix claude transcripts with dangling parentUuid/leafUuid
   uv run adm --smoke    launch GUI and auto-close after 4s
   uv run adm --transplant <id|file> --to claude|codex|opencode|gemini|qwen|goose|cline|roo|json
                         [--cwd DIR] [--title T] [--out DIR]
                         [--no-tools] [--reasoning] [--sidechain]
                         <id> matches any scanned source (claude/codex/opencode/
-                        gemini/qwen/goose/cline/roo)
+                        gemini/qwen/goose/cline/roo/kiro/openclaw)
 """
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def repair_chains() -> int:
 
 
 def selftest() -> int:
-    from adm import claude_store, codex_store, local_store
+    from adm import claude_store, codex_store, local_store, util
     from adm.jsonlio import SessionEditor
 
     print("== scanning claude ==")
@@ -487,7 +487,8 @@ def selftest() -> int:
 
     _saved_cfg = {}
     for _k in ("GEMINI_DIR", "QWEN_DIR", "CLINE_TASKS", "ROO_TASKS",
-               "OPENCODE_DB", "goose_sessions_dir", "APP_DIR"):
+               "OPENCODE_DB", "OPENCLAW_PROJECTS", "OPENCLAW_SESSIONS",
+               "goose_sessions_dir", "APP_DIR"):
         _saved_cfg[_k] = getattr(cfg_any, _k, None)
     try:
         cfg_any.APP_DIR = tmpdir / "app"  # keep fixture paths out of the real cache
@@ -784,6 +785,70 @@ def selftest() -> int:
             print("   kiro: probe scan(cwd from workspace.json) + load + edit + append: OK")
         finally:
             kiro_st._kiro_user_dir = orig_kiro_dir
+
+        # ---------- openclaw (Claude Code fork, reuses claude_store) ----------
+        from adm import claude_store as oc_claude
+        oc_root = tmpdir / "openclaw-home" / "projects" / "D--fixture-openclaw"
+        oc_root.mkdir(parents=True)
+        oc_sid = "openclaw-fix-0001"
+        oc_path = oc_root / f"{oc_sid}.jsonl"
+        # claude-format records: a user msg + an assistant msg + an ai-title,
+        # wired into a parentUuid chain so repair_after_delete is exercised.
+        oc_records = [
+            {"type": "user", "sessionId": oc_sid, "uuid": "u1",
+             "parentUuid": None, "cwd": "D:\\fixture\\openclaw",
+             "timestamp": "2026-01-01T00:00:00.000Z",
+             "message": {"role": "user", "content": "hello openclaw fixture"}},
+            {"type": "assistant", "sessionId": oc_sid, "uuid": "a1",
+             "parentUuid": "u1",
+             "timestamp": "2026-01-01T00:00:01.000Z",
+             "message": {"role": "assistant", "model": "gpt-5.2",
+                         "content": [{"type": "text", "text": "openclaw reply"}]}},
+            {"type": "ai-title", "sessionId": oc_sid, "aiTitle": "openclaw fixture"},
+        ]
+        oc_path.write_text(
+            "\n".join(util.dumps_claude(r) for r in oc_records) + "\n",
+            encoding="utf-8")
+        cfg_any.OPENCLAW_PROJECTS = oc_root.parent
+        cfg_any.OPENCLAW_SESSIONS = oc_root.parent.parent / "sessions"
+        om = oc_claude.scan_claude(
+            lambda s: None, source="openclaw",
+            projects_dir=cfg_any.OPENCLAW_PROJECTS,
+            sessions_dir=cfg_any.OPENCLAW_SESSIONS)
+        assert len(om) == 1, f"openclaw scan found {len(om)}"
+        assert om[0].source == "openclaw", \
+            f"openclaw meta tagged {om[0].source!r}"
+        assert om[0].title == "openclaw fixture", \
+            f"openclaw title {om[0].title!r}"
+        assert om[0].cwd == "D:\\fixture\\openclaw"
+        oc_sess = oc_claude.load_claude(om[0])
+        assert len(oc_sess.messages) == 2, f"openclaw load got {len(oc_sess.messages)}"
+        assert oc_sess.messages[0].parts[0].text == "hello openclaw fixture"
+        assert oc_sess.messages[1].model == "gpt-5.2"
+        # edit round-trip: rewrite the assistant text and reload
+        oed = oc_claude.make_editor(oc_sess)
+        oc_claude.apply_text_edits(oed, oc_sess.messages[1], {0: "EDITED OPENCLAW"})
+        oed.save()
+        os2 = oc_claude.load_claude(om[0])
+        assert os2.messages[1].parts[0].text == "EDITED OPENCLAW"
+        # append a user message, then delete+repair the chain
+        oc_claude.append_user_message(oed, oc_sid, om[0].cwd, "openclaw appended")
+        oed.save()
+        # delete-repair must relink parentUuid exactly as for claude
+        os3 = oc_claude.load_claude(om[0])
+        victim = os3.messages[1]  # the assistant
+        linked = oc_claude.linked_lines(os3, victim)
+        oed2 = oc_claude.make_editor(os3)
+        oed2.delete_lines(linked)
+        oc_claude.repair_after_delete(oed2, linked)
+        oed2.save()
+        pre = oc_claude.dangling_counts(
+            [l for l in oc_path.read_text(encoding="utf-8").splitlines()])
+        assert pre == (0, 0), f"openclaw chain dangles after repair: {pre}"
+        assert sources_mod.editable("openclaw")
+        assert sources_mod.resume_command(om[0]) == f"openclaw --resume {oc_sid}"
+        assert sources_mod.store_for("openclaw") is oc_claude
+        print("   openclaw: scan(source=openclaw) + load + edit + append + repair: OK")
 
         # ---------- meta cache ----------
         from adm import meta_cache

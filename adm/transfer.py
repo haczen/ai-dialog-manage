@@ -95,7 +95,7 @@ def _rewrite_ids(lines: list[str], source: str, sid: str) -> str:
             out.append(s)
             continue
         if isinstance(o, dict):
-            if source == "claude":
+            if source in ("claude", "openclaw"):
                 if "sessionId" in o:
                     o["sessionId"] = sid
             elif o.get("type") == "session_meta":
@@ -105,13 +105,14 @@ def _rewrite_ids(lines: list[str], source: str, sid: str) -> str:
                         p["session_id"] = sid
                     if "id" in p:
                         p["id"] = sid
-        out.append(util.dumps_claude(o) if source == "claude"
+        out.append(util.dumps_claude(o) if source in ("claude", "openclaw")
                    else util.dumps_codex(o))
     return "\n".join(out) + "\n"
 
 
-def _export_claude(meta: SessionMeta, bundle: Path, sid: str) -> dict:
-    text = _rewrite_ids(read_lines(meta.path), "claude", sid)
+def _export_claude(meta: SessionMeta, bundle: Path, sid: str,
+                   source: str = "claude") -> dict:
+    text = _rewrite_ids(read_lines(meta.path), source, sid)
     (bundle / "session.jsonl").write_text(text, encoding="utf-8", newline="\n")
     extra: dict = {"subagents": []}
     src = Path(meta.path).parent / meta.id / "subagents"
@@ -120,7 +121,7 @@ def _export_claude(meta: SessionMeta, bundle: Path, sid: str) -> dict:
         dst.mkdir()
         for f in sorted(src.glob("*.jsonl")):
             (dst / f.name).write_text(
-                _rewrite_ids(read_lines(f), "claude", sid),
+                _rewrite_ids(read_lines(f), source, sid),
                 encoding="utf-8", newline="\n")
             extra["subagents"].append(f.name)
     return extra
@@ -264,9 +265,9 @@ def export_session(meta: SessionMeta, dest_root: Path,
     bundle.mkdir(parents=True)
 
     extra: dict = {}
-    same_tool_install = meta.source in ("claude", "codex")
-    if meta.source == "claude":
-        extra = _export_claude(meta, bundle, sid)
+    same_tool_install = meta.source in ("claude", "codex", "openclaw")
+    if meta.source in ("claude", "openclaw"):
+        extra = _export_claude(meta, bundle, sid, source=meta.source)
     elif meta.source == "codex":
         extra = _export_codex(meta, bundle, sid)
     else:
@@ -274,7 +275,8 @@ def export_session(meta: SessionMeta, dest_root: Path,
 
     local = local_store.get(meta.source, meta.id)
     transplant_meta = _export_transplant(meta, bundle)
-    source_name = {"claude": "Claude Code", "codex": "Codex"}.get(
+    source_name = {"claude": "Claude Code", "codex": "Codex",
+                   "openclaw": "OpenClaw"}.get(
         meta.source) or SOURCE_BADGES.get(meta.source, meta.source)
     metadata = {
         "bundle_version": BUNDLE_VERSION,
@@ -409,22 +411,26 @@ def _readme(md: dict) -> str:
     source = md["source"]
     name = md["source_name"]
     title = " ".join(str(md["title"]).split())[:120]
-    if source == "claude":
+    if source in ("claude", "openclaw"):
+        if source == "openclaw":
+            home, cli, label = "~/.openclaw", "openclaw", "OpenClaw"
+        else:
+            home, cli, label = "~/.claude", "claude", "Claude"
         manual = (
             "1. 项目目录名 = 工作文件夹路径中每个非字母数字字符替换为 `-`\n"
             "   (例:`E:\\work\\demo` → `E--work-demo`)\n"
-            f"2. 把 `session.jsonl` 复制到 `~/.claude/projects/<项目目录名>/{sid}.jsonl`\n"
+            f"2. 把 `session.jsonl` 复制到 `{home}/projects/<项目目录名>/{sid}.jsonl`\n"
             "3. 若有 `subagents/`,复制到 "
-            f"`~/.claude/projects/<项目目录名>/{sid}/subagents/`\n"
-            "4. 在工作文件夹运行 `claude`,输入 `/resume`\n"
+            f"`{home}/projects/<项目目录名>/{sid}/subagents/`\n"
+            f"4. 在工作文件夹运行 `{cli}`,输入 `/resume`\n"
         )
         manual_en = (
             "1. Project dir name = working-folder path with every non-alphanumeric\n"
             "   character replaced by `-` (e.g. `E:\\work\\demo` → `E--work-demo`)\n"
-            f"2. Copy `session.jsonl` to `~/.claude/projects/<project-dir>/{sid}.jsonl`\n"
+            f"2. Copy `session.jsonl` to `{home}/projects/<project-dir>/{sid}.jsonl`\n"
             "3. If `subagents/` exists, copy it to "
-            f"`~/.claude/projects/<project-dir>/{sid}/subagents/`\n"
-            "4. Run `claude` in the working folder and type `/resume`\n"
+            f"`{home}/projects/<project-dir>/{sid}/subagents/`\n"
+            f"4. Run `{cli}` in the working folder and type `/resume`\n"
         )
     else:
         manual = (
@@ -574,7 +580,7 @@ The Claude path needs no Python; the Codex thread registration uses Python or
 安装完成后 / afterwards:
 
 ```bash
-cd "<目标工作文件夹>" && {("claude" if md["source"] == "claude" else "codex")}
+cd "<目标工作文件夹>" && {("openclaw" if md["source"] == "openclaw" else ("claude" if md["source"] == "claude" else "codex"))}
 /resume
 ```
 
@@ -670,7 +676,7 @@ def _rewrite_obj(v, source: str, sid: str, cwd: str) -> None:
                 v[k] = [cwd]
             else:
                 _rewrite_obj(v[k], source, sid, cwd)
-        if source == "claude" and "sessionId" in v:
+        if source in ("claude", "openclaw") and "sessionId" in v:
             v["sessionId"] = sid
         if source == "codex" and v.get("type") == "session_meta":
             p = v.get("payload")
@@ -726,25 +732,39 @@ def codex_home(args) -> Path:
     return Path(env).expanduser() if env else Path.home() / ".codex"
 
 
-def install_claude(meta: dict, cwd: str, sid: str, args) -> None:
-    root = claude_home(args)
+def openclaw_home(args) -> Path:
+    if getattr(args, "openclaw_home", None):
+        return Path(args.openclaw_home).expanduser()
+    env = os.environ.get("OPENCLAW_HOME")
+    return Path(env).expanduser() if env else Path.home() / ".openclaw"
+
+
+def install_claude(meta: dict, cwd: str, sid: str, args,
+                   *, source: str = "claude", home_fn=claude_home,
+                   cli: str = "claude", label: str = "Claude") -> None:
+    root = home_fn(args)
     project = root / "projects" / munge(cwd)
     src = HERE / meta.get("transcript", "session.jsonl")
     dst = project / f"{sid}.jsonl"
     write_file(dst, rewrite_text(src.read_text(encoding="utf-8", errors="replace"),
-                                 "claude", sid, cwd), args.dry_run, args.force)
+                                 source, sid, cwd), args.dry_run, args.force)
     sub = HERE / "subagents"
     if sub.is_dir():
         for f in sorted(sub.glob("*.jsonl")):
             out = project / sid / "subagents" / f.name
             write_file(out,
                        rewrite_text(f.read_text(encoding="utf-8", errors="replace"),
-                                    "claude", sid, cwd),
+                                    source, sid, cwd),
                        args.dry_run, args.force)
-    print(f"\nClaude session '{sid}' "
+    print(f"\n{label} session '{sid}' "
           f"{'would be installed' if args.dry_run else 'installed'} "
           f"for working folder:\n  {cwd}")
-    print("Afterwards run:  claude   ->  /resume")
+    print(f"Afterwards run:  {cli}   ->  /resume")
+
+
+def install_openclaw(meta: dict, cwd: str, sid: str, args) -> None:
+    install_claude(meta, cwd, sid, args, source="openclaw",
+                   home_fn=openclaw_home, cli="openclaw", label="OpenClaw")
 
 
 def find_state_db(root: Path, override: str | None) -> Path | None:
@@ -865,6 +885,7 @@ def main() -> int:
     ap.add_argument("--id", default=None, help="override the new session id")
     ap.add_argument("--claude-home", default=None)
     ap.add_argument("--codex-home", default=None)
+    ap.add_argument("--openclaw-home", default=None)
     ap.add_argument("--state-db", default=None)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true")
@@ -874,8 +895,11 @@ def main() -> int:
     cwd = os.path.abspath(os.path.expanduser(args.cwd))
     sid = args.id or meta["new_id"]
     source = meta.get("source")
-    if source == "claude":
-        install_claude(meta, cwd, sid, args)
+    if source in ("claude", "openclaw"):
+        if source == "openclaw":
+            install_openclaw(meta, cwd, sid, args)
+        else:
+            install_claude(meta, cwd, sid, args)
     elif source == "codex":
         install_codex(meta, cwd, sid, args)
     else:
@@ -902,6 +926,7 @@ param(
     [string]$Cwd = "",
     [string]$ClaudeHome = "",
     [string]$CodexHome = "",
+    [string]$OpenclawHome = "",
     [string]$StateDb = "",
     [string]$Id = "",
     [switch]$DryRun,
@@ -1005,6 +1030,30 @@ function Install-Claude {
     Write-Host "Run:  cd `"$work`"; claude   then  /resume"
 }
 
+function Install-OpenClaw {
+    $homeDir = if ($OpenclawHome) { $OpenclawHome }
+        elseif ($env:OPENCLAW_HOME) { $env:OPENCLAW_HOME }
+        else { Join-Path $HOME ".openclaw" }
+    $munged = $work -replace "[^A-Za-z0-9]", "-"
+    $project = Join-Path (Join-Path $homeDir "projects") $munged
+    $dest = Join-Path $project ($sid + ".jsonl")
+    $src = Join-Path $Here $transcript
+    if (-not (Test-Path -LiteralPath $src)) { throw "missing transcript: $src" }
+    $text = [System.IO.File]::ReadAllText($src, [System.Text.Encoding]::UTF8)
+    Write-Target $dest (Rewrite-Text $text)
+    $sub = Join-Path $Here "subagents"
+    if (Test-Path -LiteralPath $sub) {
+        Get-ChildItem -LiteralPath $sub -Filter "*.jsonl" | ForEach-Object {
+            $s = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8)
+            $out = Join-Path (Join-Path (Join-Path $project $sid) "subagents") $_.Name
+            Write-Target $out (Rewrite-Text $s)
+        }
+    }
+    Write-Host ""
+    Write-Host ("OpenClaw session '" + $sid + "' installed for: " + $work)
+    Write-Host "Run:  cd `"$work`"; openclaw   then  /resume"
+}
+
 function Find-Python {
     foreach ($name in @("py.exe", "python.exe", "python3.exe")) {
         $cmd = Get-Command $name -ErrorAction SilentlyContinue
@@ -1096,9 +1145,10 @@ function Install-Codex {
 }
 
 switch ($source) {
-    "claude" { Install-Claude }
-    "codex"  { Install-Codex }
-    default  { throw "unknown source in metadata.json: $source" }
+    "claude"    { Install-Claude }
+    "openclaw"  { Install-OpenClaw }
+    "codex"     { Install-Codex }
+    default     { throw "unknown source in metadata.json: $source" }
 }
 '''
 
@@ -1186,6 +1236,14 @@ codex_home() {
         printf '%s' "$CODEX_HOME"
     else
         printf '%s/.codex' "${HOME:-$CWD}"
+    fi
+}
+
+openclaw_home() {
+    if [ -n "${OPENCLAW_HOME:-}" ]; then
+        printf '%s' "$OPENCLAW_HOME"
+    else
+        printf '%s/.openclaw' "${HOME:-$CWD}"
     fi
 }
 
@@ -1297,6 +1355,42 @@ install_claude() {
     echo "Run:  cd \"$CWD\"; claude   then  /resume"
 }
 
+install_openclaw() {
+    home=$(openclaw_home)
+    munged=$(printf '%s' "$CWD" | sed 's/[^A-Za-z0-9]/-/g')
+    project="$home/projects/$munged"
+    dst="$project/$NEW_ID.jsonl"
+    src="$HERE/$TRANSCRIPT"
+    if [ ! -f "$src" ]; then
+        echo "missing transcript: $src" >&2
+        exit 1
+    fi
+    echo "OpenClaw -> $dst"
+    if [ "$DRY" = 1 ]; then
+        echo "DRY-RUN: nothing written"
+        return 0
+    fi
+    if [ -e "$dst" ] && [ "$FORCE" = 0 ]; then
+        echo "refusing to overwrite: $dst (use --force)" >&2
+        exit 1
+    fi
+    rewrite_file "$src" "$dst" || exit 1
+    if [ -d "$HERE/subagents" ]; then
+        for f in "$HERE"/subagents/*.jsonl; do
+            [ -e "$f" ] || continue
+            out="$project/$NEW_ID/subagents/$(basename "$f")"
+            if [ -e "$out" ] && [ "$FORCE" = 0 ]; then
+                echo "refusing to overwrite: $out (use --force)" >&2
+                exit 1
+            fi
+            rewrite_file "$f" "$out" || exit 1
+        done
+    fi
+    echo ""
+    echo "OpenClaw session '$NEW_ID' installed for: $CWD"
+    echo "Run:  cd \"$CWD\"; openclaw   then  /resume"
+}
+
 install_codex() {
     home=$(codex_home)
     py=$(find_python || true)
@@ -1357,6 +1451,7 @@ install_codex() {
 
 case "$SOURCE" in
     claude) install_claude ;;
+    openclaw) install_openclaw ;;
     codex) install_codex ;;
     *) echo "unknown source in metadata.json: $SOURCE" >&2; exit 1 ;;
 esac

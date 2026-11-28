@@ -2,8 +2,8 @@
 
 **One window for every AI coding assistant's chat history.**
 
-Browse, search and **edit** sessions from **9 AI tools** (Claude Code, Codex,
-OpenCode, Gemini CLI, Qwen Code, Goose, Cline, Roo Code, Kiro), and
+Browse, search and **edit** sessions from **10 AI tools** (Claude Code, Codex,
+OpenCode, Gemini CLI, Qwen Code, Goose, Cline, Roo Code, Kiro, OpenClaw), and
 **transplant** any conversation into another tool to continue it — new tool,
 new working directory, zero context loss. Also exports self-contained,
 zero-dependency "consciousness upload" bundles.

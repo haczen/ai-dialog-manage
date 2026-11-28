@@ -11,6 +11,13 @@ CLAUDE_DIR = HOME / ".claude"
 CLAUDE_PROJECTS = CLAUDE_DIR / "projects"
 CLAUDE_SESSIONS = CLAUDE_DIR / "sessions"  # <pid>.json live-session markers
 
+# OpenClaw — a Claude Code–compatible fork. Its ~/.openclaw layout mirrors
+# ~/.claude 1:1 (config + skills + projects/<munged>/<id>.jsonl transcripts),
+# so claude_store is reused parameterised by these paths + the source key.
+OPENCLAW_DIR = Path(os.environ.get("OPENCLAW_HOME") or HOME / ".openclaw")
+OPENCLAW_PROJECTS = OPENCLAW_DIR / "projects"
+OPENCLAW_SESSIONS = OPENCLAW_DIR / "sessions"
+
 CODEX_DIR = HOME / ".codex"
 CODEX_SESSIONS = CODEX_DIR / "sessions"  # YYYY/MM/DD/rollout-*.jsonl
 CODEX_STATE_DB = CODEX_DIR / "state_5.sqlite"

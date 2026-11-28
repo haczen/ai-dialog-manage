@@ -15,6 +15,7 @@ from . import (
     claude_store,
     cline_store,
     codex_store,
+    config,
     gemini_store,
     goose_store,
     kiro_store,
@@ -82,6 +83,14 @@ SOURCES: dict[str, SourceSpec] = {
         key="kiro", scan=kiro_store.scan,
         load=kiro_store.load, editable=True,
         resume_cmd=None),
+    "openclaw": SourceSpec(
+        key="openclaw",
+        scan=lambda p, c: claude_store.scan_claude(
+            p, source="openclaw",
+            projects_dir=config.OPENCLAW_PROJECTS,
+            sessions_dir=config.OPENCLAW_SESSIONS),
+        load=claude_store.load_claude, editable=True,
+        resume_cmd="openclaw --resume {id}"),
 }
 
 # sources whose sessions live under a one-way hash dir; they scan last so
@@ -93,6 +102,7 @@ _STORES = {
     "opencode": opencode_store, "gemini": gemini_store,
     "qwen": gemini_store, "goose": goose_store,
     "cline": cline_store, "roo": cline_store, "kiro": kiro_store,
+    "openclaw": claude_store,
 }
 
 

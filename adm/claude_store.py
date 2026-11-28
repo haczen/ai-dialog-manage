@@ -25,11 +25,12 @@ _KEEP_MARKERS = (b'"type":"user"', b'"type":"assistant"', b'"type":"ai-title"')
 
 # ---------------------------------------------------------------- scan
 
-def running_session_ids() -> dict[str, dict]:
+def running_session_ids(sessions_dir: Path | None = None) -> dict[str, dict]:
     """{sessionId: info} for sessions whose owning pid is still alive."""
     out: dict[str, dict] = {}
+    sd = sessions_dir or config.CLAUDE_SESSIONS
     try:
-        files = list(config.CLAUDE_SESSIONS.glob("*.json"))
+        files = list(sd.glob("*.json"))
     except OSError:
         return out
     for f in files:
@@ -44,20 +45,24 @@ def running_session_ids() -> dict[str, dict]:
     return out
 
 
-def scan_claude(progress=None) -> list[SessionMeta]:
+def scan_claude(progress=None, *, source: str = "claude",
+                projects_dir: Path | None = None,
+                sessions_dir: Path | None = None) -> list[SessionMeta]:
     metas: list[SessionMeta] = []
-    if not config.CLAUDE_PROJECTS.is_dir():
+    proot = projects_dir or config.CLAUDE_PROJECTS
+    if not proot.is_dir():
         return metas
-    running = running_session_ids()
-    dirs = [d for d in config.CLAUDE_PROJECTS.iterdir() if d.is_dir()]
+    running = running_session_ids(sessions_dir)
+    dirs = [d for d in proot.iterdir() if d.is_dir()]
     for n, proj in enumerate(dirs):
         if progress:
-            progress(f"claude {n + 1}/{len(dirs)} {proj.name}")
+            progress(f"{source} {n + 1}/{len(dirs)} {proj.name}")
         # top-level <sessionId>.jsonl + nested subagent transcripts
         # (projects/<proj>/<sessionId>/subagents/*.jsonl)
         for f in proj.rglob("*.jsonl"):
             # meta cache: unchanged files skip the 311MB re-read entirely
-            m = meta_cache.cached_meta(str(f), lambda f=f: _scan_file(f, proj.name))
+            m = meta_cache.cached_meta(
+                str(f), lambda f=f: _scan_file(f, proj.name, source))
             if not m:
                 continue
             if "subagents" in f.parts:
@@ -68,11 +73,11 @@ def scan_claude(progress=None) -> list[SessionMeta]:
     return metas
 
 
-def _scan_file(path: Path, project: str) -> SessionMeta | None:
+def _scan_file(path: Path, project: str, source: str = "claude") -> SessionMeta | None:
     try:
         st = path.stat()
         sid = path.stem
-        meta = SessionMeta(source="claude", id=sid, path=str(path), project=project,
+        meta = SessionMeta(source=source, id=sid, path=str(path), project=project,
                            size=st.st_size)
         title = ""
         first_user = ""
@@ -248,7 +253,7 @@ def linked_lines(session: LoadedSession, target: Message) -> set[int]:
 
 def make_editor(session: LoadedSession) -> SessionEditor:
     ed = SessionEditor(session.meta.path)
-    ed.note_snapshot("claude", session.meta.id)
+    ed.note_snapshot(session.meta.source, session.meta.id)
     return ed
 
 
@@ -369,14 +374,14 @@ def dangling_counts(lines: list[str]) -> tuple[int, int]:
     return bad_parent, bad_leaf
 
 
-def repair_file_chain(path) -> int:
+def repair_file_chain(path, source: str = "claude") -> int:
     """One-shot repair of an already-broken transcript (dangling parentUuid /
     leafUuid). Dangling parents are re-pointed at the nearest preceding record
     of the same sidechain; dangling leafUuid at the last message. Returns the
     number of fixed lines (0 = nothing to fix). The editor's save() backs the
     file up first and writes atomically."""
     ed = SessionEditor(path)
-    ed.note_snapshot("claude", Path(path).stem)
+    ed.note_snapshot(source, Path(path).stem)
     if dangling_counts(ed.lines) == (0, 0):
         return 0
     objs = _parse_lines(ed.lines)

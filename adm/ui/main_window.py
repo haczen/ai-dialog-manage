@@ -457,6 +457,13 @@ class MainWindow(QMainWindow):
             for d in cfg.CLAUDE_PROJECTS.iterdir():
                 if d.is_dir():
                     dirs.add(str(d))
+        # OpenClaw is a Claude Code fork — same projects/<munged>/<id>.jsonl
+        # layout, watched the same way (QFileSystemWatcher does not recurse).
+        if cfg.OPENCLAW_PROJECTS.is_dir():
+            dirs.add(str(cfg.OPENCLAW_PROJECTS))
+            for d in cfg.OPENCLAW_PROJECTS.iterdir():
+                if d.is_dir():
+                    dirs.add(str(d))
         if cfg.CODEX_SESSIONS.is_dir():
             dirs.add(str(cfg.CODEX_SESSIONS))
             for sub in cfg.CODEX_SESSIONS.iterdir():
@@ -817,10 +824,10 @@ class MainWindow(QMainWindow):
             return
         title = text.strip()
         try:
-            if m.source == "claude":
+            if m.source in ("claude", "openclaw"):
                 from ..jsonlio import SessionEditor
                 ed = SessionEditor(m.path)
-                ed.note_snapshot("claude", m.id)
+                ed.note_snapshot(m.source, m.id)
                 claude_store.append_title(ed, m.id, title)
                 ed.save()
             elif m.source == "codex":
@@ -877,7 +884,7 @@ class MainWindow(QMainWindow):
             self._readonly_warn(m)
             return
         try:
-            if m.source == "claude":
+            if m.source in ("claude", "openclaw"):
                 new_id = _duplicate_claude(m)
             elif m.source == "codex":
                 new_id = codex_store.duplicate_session(m)
@@ -1191,7 +1198,7 @@ class MainWindow(QMainWindow):
         try:
             ed = store.make_editor(self.loaded)
             ed.delete_lines(linked)
-            if m.source == "claude":
+            if m.source in ("claude", "openclaw"):
                 # re-link parentUuid chain + last-prompt.leafUuid, otherwise
                 # the CLI can't rebuild the tree and won't render the session
                 claude_store.repair_after_delete(ed, linked)
@@ -1224,7 +1231,7 @@ class MainWindow(QMainWindow):
         if dlg.exec() != AddMessageDialog.DialogCode.Accepted or not dlg.text():
             return
         try:
-            if m.source == "claude":
+            if m.source in ("claude", "openclaw"):
                 ed = claude_store.make_editor(self.loaded)
                 claude_store.append_user_message(ed, m.id, m.cwd, dlg.text())
                 ed.save()

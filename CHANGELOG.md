@@ -1,15 +1,23 @@
 # Changelog
 
+## v1.1.0 (2026-11-27)
+
+### 新增
+- **OpenClaw** 来源:Claude Code 兼容分叉,会话格式与 Claude 完全一致
+  (`~/.openclaw/projects/<路径>/<id>.jsonl`),复用 `claude_store` 参数化扫描,
+  支持浏览/搜索/编辑/追加/删除/链修复/转生/意识上传/一键 resume
+
 ## v1.0.0 (2026-11-17)
 
 首个正式发布。
 
-### 会话来源(9 个)
+### 会话来源(10 个)
 - Claude Code、Codex
 - OpenCode 2.x(sqlite,全功能编辑:seq 分配器同步 + backup API 快照 + 行级外部修改守卫)
 - Gemini CLI、Qwen Code(目录哈希反查还原项目名)
 - Goose、Cline、Roo Code
 - Kiro IDE(探测式解析 workspaceStorage)
+- OpenClaw(Claude Code 兼容分叉,复用 claude_store 参数化)
 
 ### 核心功能
 - 统一列表:浏览/筛选/排序/按项目分组/统计,来源徽章专属配色

@@ -7,7 +7,7 @@
 
 **一个窗口,管住所有 AI 编程工具的聊天记录。**
 
-统一浏览 / 搜索 / 编辑 **9 种 AI 工具**的会话,还能把任意一段对话<br>
+统一浏览 / 搜索 / 编辑 **10 种 AI 工具**的会话,还能把任意一段对话<br>
 **「转生」**到另一种 AI 工具里继续 —— 换工具、换目录,上下文一行不丢。
 
 [![Release](https://img.shields.io/github/v/release/haczen/ai-dialog-manage?style=flat-square&color=blue)](https://github.com/haczen/ai-dialog-manage/releases)
@@ -50,7 +50,7 @@ uv run pyinstaller --noconfirm AI-Dialog-Manager.spec
 
 ### 第 1 步 · 启动与扫描
 
-双击 exe(或 `uv run adm`)。启动后自动扫描本机全部 9 种来源的会话,
+双击 exe(或 `uv run adm`)。启动后自动扫描本机全部 10 种来源的会话,
 按最近更新排序。状态栏显示 `129 个会话 · Claude 109 · Codex 13 · …`。
 
 > 第一次扫描约 1 秒;之后启动有缓存,秒开。
@@ -61,7 +61,7 @@ uv run pyinstaller --noconfirm AI-Dialog-Manager.spec
 | 操作 | 方法 |
 |---|---|
 | 按关键词找 | 左上搜索框:标题 / 项目 / id 模糊匹配(`Ctrl+F`) |
-| 只看某个工具 | 「来源」下拉:9 个来源独立筛选 |
+| 只看某个工具 | 「来源」下拉:10 个来源独立筛选 |
 | 只看某项目 | 「项目」下拉(自动收集全部项目) |
 | 排序 | 「排序」下拉 + `↓↑` 切换方向;表头点击也可以 |
 | 项目全景 | 「📁 按项目分组」切换树视图:项目节点带会话数/消息数/总大小 |
@@ -141,7 +141,7 @@ restore-gemini.bat "D:\hello"  :: 或 Gemini / Qwen / Goose / Cline / Roo / JSON
 | 双击列表行 | 打开会话 |
 | 双击消息 | 编辑该消息 |
 
-## 🗂 支持的 9 个会话来源
+## 🗂 支持的 10 个会话来源
 
 | 来源 | 会话存储位置 | 编辑 | 一键恢复 |
 |---|---|---|---|
@@ -154,6 +154,7 @@ restore-gemini.bat "D:\hello"  :: 或 Gemini / Qwen / Goose / Cline / Roo / JSON
 | **Cline**(VS Code) | `globalStorage/saoudrizwan.claude-dev/tasks/<id>/` | ✅ | VS Code → Cline → 历史 |
 | **Roo Code**(VS Code) | `globalStorage/rooveterinaryinc.roo-cline/tasks/<id>/` | ✅ | VS Code → Roo → 历史 |
 | **Kiro**(AWS AI IDE) | `%APPDATA%\Kiro\User\workspaceStorage\*` 会话 JSON(探测式) | ✅ | Kiro 内 History 继续 |
+| **OpenClaw** | `~/.openclaw/projects/<路径>/<id>.jsonl`(Claude Code 兼容分叉) | ✅ | `openclaw --resume <id>` |
 
 每个来源的标题、项目、消息数、大小、tokens、运行状态、归档状态统一提取;
 Gemini / Qwen 的会话目录是单向哈希,扫描时用其它来源的 cwd 反查还原项目名。
@@ -196,7 +197,7 @@ adm/
 ├── sources.py         源注册表:scan/load/编辑能力/resume 命令的单一分派点
 ├── models.py          SessionMeta / Message / Part + 来源徽章/颜色注册表
 ├── config.py          全部来源的路径常量
-├── claude_store.py    Claude 扫描/解析/编辑
+├── claude_store.py    Claude 扫描/解析/编辑(OpenClaw 复用,参数化 source)
 ├── codex_store.py     Codex sqlite + rollout
 ├── opencode_store.py  OpenCode sqlite(读+写,seq 分配器/backup API)
 ├── gemini_store.py    Gemini CLI / Qwen Code(同构参数化)
